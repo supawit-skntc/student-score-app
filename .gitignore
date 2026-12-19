@@ -40,3 +40,6 @@ rpa-bot/.bot.lock
 rpa-bot/build_assets/
 rpa-bot/build_work/
 rpa-bot/dist/
+
+# load test results (scripts/load-test.mjs)
+loadtest-*.json
