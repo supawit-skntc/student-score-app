@@ -3,7 +3,7 @@ import { Camera, Save, Loader2, UserRound, FileWarning } from 'lucide-react';
 import Swal from 'sweetalert2';
 import { callAPI } from '../services/api';
 import { CACHED_OFFENSES, fetchOffenses, findOffense, OTHER_OFFENSE_POINTS } from '../data/offenses';
-import { resizeImageForOcr, parseOcrCardData, MAJORS_BY_LEVEL } from '../utils/ocr';
+import { resizeImageForOcr, parseOcrResponse, MAJORS_BY_LEVEL } from '../utils/ocr';
 import { todayLocalISO } from '../utils/date';
 import { chipToneCls } from '../utils/chipStyle';
 import ThaiDateInput from '../components/ui/ThaiDateInput';
@@ -101,13 +101,12 @@ export default function DeductionForm() {
       const ocrResult = await callAPI('ocrScan', { image: base64Image });
       if (ocrResult.status !== 'success') throw new Error(ocrResult.message || 'API Error');
 
-      const resultText = ocrResult.raw || '';
-      const jsonMatch = resultText.match(/\{[\s\S]*\}/);
+      // คำตอบของ AI เป็นข้อความที่ถอดจากบัตร (หรือ JSON แบบเก่า) — parseOcrResponse ใน ocr.js
+      // หาข้อมูลจากป้ายกำกับบนบัตรเอง ไม่พึ่งการจัดช่องของ AI
+      setOcrProgress('กำลังแยกข้อมูลจากบัตร...');
+      const parsed = parseOcrResponse(ocrResult.raw || '');
 
-      if (jsonMatch) {
-        setOcrProgress('กำลังจัดระเบียบและล้างข้อมูลขยะ...');
-        const extractedData = JSON.parse(jsonMatch[0]);
-        const parsed = parseOcrCardData(extractedData);
+      if (parsed.studentId || parsed.studentName) {
 
         // ข้อมูลตัวนักเรียนที่บัตรให้มา (รหัส/คำนำหน้า/ชื่อ/ระดับ/สาขา) "แทนที่" ของเดิมทั้งชุด
         // แม้ช่องไหนอ่านไม่ได้ก็ล้างเป็นว่าง — เดิมใช้ค่าเดิมค้างไว้ (parsed.x || prev.x) ทำให้
