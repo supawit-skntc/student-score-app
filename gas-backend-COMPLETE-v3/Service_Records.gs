@@ -474,6 +474,44 @@ function getMyRecords(token) {
 // ==========================================
 // 3. ฟังก์ชันอัปเดตข้อมูล (ตรวจข้อมูล + เขียนครั้งเดียว — PDF ใหม่สร้างแยกเบื้องหลัง)
 // ==========================================
+// บอท "เพิ่ม" รายการใน RMS ได้อย่างเดียว แก้หรือลบของเดิมไม่ได้ — รายการที่เข้า RMS ไปแล้วและถูกแก้ข้อมูลที่ RMS เก็บ
+// (วันที่ รหัส ฐานความผิด คะแนน) จึงต้องส่งให้เจ้าหน้าที่ไปแก้ใน RMS เอง ถ้าใส่กลับเป็น pending บอทจะเจอ REF เดิม
+// แล้วรายงานว่า "เข้า RMS แล้ว" ทั้งที่ RMS ยังเป็นค่าเก่า หรือบันทึกซ้ำให้คนใหม่ถ้าแก้รหัสนักเรียน
+// ข้อความขึ้นต้นใน RMS_Note (คอลัมน์ Q) เป็นตัวจำสถานะนี้ — IN_RMS_NOTE_ ต้องตรงกับ IN_RMS_NOTE ใน rpa-bot/rms_bot.py
+const IN_RMS_NOTE_ = '[อยู่ใน RMS แล้ว]';
+const EDITED_BEFORE_SYNC_NOTE_ = '[แก้ไขก่อนยืนยันว่าเข้า RMS]';
+
+// ข้อมูลของแถวที่ RMS เก็บด้วย รวมเป็นข้อความเดียว ใช้เทียบว่าเปลี่ยนไปไหม และแสดงให้เจ้าหน้าที่อ่าน
+function rmsFieldsOf_(row) {
+  return [
+    row[2] ? toIsoDateString_(row[2]) : '', String(row[3] || ''), String(row[10] || ''),
+    String(row[11] == null ? '' : row[11]).replace(/^-/, '') + ' คะแนน',
+  ].join(' / ');
+}
+
+function editedInRmsNote_(before, after) {
+  return IN_RMS_NOTE_ + ' ต้องแก้ใน RMS ด้วยตนเอง — เดิม: ' + before + ' | แก้เป็น: ' + after;
+}
+
+// สถานะ/หมายเหตุ RMS หลังแก้ไขรายการ — คืน [status, syncedAt, note] (คอลัมน์ O-Q)
+function rmsStateAfterEdit_(row, rec) {
+  const status = String(row[14] || '').trim().toLowerCase();
+  const note = String(row[16] || '');
+  const before = rmsFieldsOf_(row);
+  const after = rmsFieldsOf_([, , rec.date, rec.studentId, , , , , , , rec.offense, rec.points]);
+  const alreadyInRms = status === 'synced' || note.indexOf(IN_RMS_NOTE_) === 0;
+
+  if (alreadyInRms) {
+    if (before === after) return [row[14], row[15], sanitizeForSheetCell_(note)]; // แก้แค่ชื่อ/ห้อง ฯลฯ ที่ RMS ไม่ได้เก็บ
+    // แก้ซ้ำหลายรอบ: คงค่า "เดิม" ที่อยู่ใน RMS จริงไว้ ไม่ใช่ค่าจากการแก้รอบก่อน
+    const original = /— เดิม: (.*) \| แก้เป็น: /.exec(note);
+    return ['needs_review', row[15], editedInRmsNote_(original ? original[1] : before, after)];
+  }
+  // ยังไม่ยืนยันว่าเข้า RMS: ส่งบอทตามปกติ แต่จำไว้ว่าเคยแก้ เผื่อรอบก่อนบอทบันทึกไปแล้วแต่รายงานสถานะกลับไม่สำเร็จ
+  const edited = before !== after || note.indexOf(EDITED_BEFORE_SYNC_NOTE_) === 0;
+  return ['pending', row[15], edited ? EDITED_BEFORE_SYNC_NOTE_ : ''];
+}
+
 function updateRecord(token, updatedData) {
   // ใช้ session ปัจจุบันบันทึก audit log (ตัวตนของ "คนที่กำลังแก้ไข") ไม่ใช่ updatedData.teacherName
   const session = requireSession(token);
@@ -516,20 +554,51 @@ function updateRecord(token, updatedData) {
     }
   } catch (err) { console.error("ไม่สามารถลบไฟล์ PDF เดิมได้: " + err); }
 
-  // ⚡ เขียนคอลัมน์ C-O ในครั้งเดียว: C วันที่ D รหัส E คำนำหน้า F ชื่อ G สาขา H ระดับ I ปี J ห้อง
-  // K ฐานความผิด L คะแนน M ครูผู้บันทึก N pdfUrl (ล้างเป็นว่าง) O สถานะ RMS (pending)
+  const rmsState = rmsStateAfterEdit_(row, rec);
+
+  // ⚡ เขียนคอลัมน์ C-Q ในครั้งเดียว: C วันที่ D รหัส E คำนำหน้า F ชื่อ G สาขา H ระดับ I ปี J ห้อง
+  // K ฐานความผิด L คะแนน M ครูผู้บันทึก N pdfUrl (ล้างเป็นว่าง) O-Q สถานะ/เวลา/หมายเหตุ RMS (ดู rmsStateAfterEdit_)
   // PDF ใหม่ "ไม่" สร้างในคำขอนี้แล้ว (เดิมสร้างที่นี่ตรงๆ ทำให้บันทึกการแก้ไขช้าหลายวินาที และถ้าพังกลางทาง
   // ข้อมูลที่แก้จะหายทั้งก้อน) — ฝั่งเว็บเรียก generateRecordPdf ต่อ และ trigger เบื้องหลังสร้างซ้ำให้ทุกนาที
-  // แก้ไขเนื้อหาแล้วส่งกลับไป sync ใหม่ใน RMS (ไม่แตะ RMS_Synced_At/RMS_Note เดิม)
-  sheet.getRange(rowIndex, 3, 1, 13).setValues([[
+  sheet.getRange(rowIndex, 3, 1, 15).setValues([[
     rec.date, rec.studentId, rec.nameTitle, rec.studentName, rec.fieldOfStudy, rec.level, rec.year,
-    rec.room, rec.offense, rec.points, rec.teacherName, "", "pending",
-  ]]);
+    rec.room, rec.offense, rec.points, rec.teacherName, "",
+  ].concat(rmsState)]);
   invalidateRecordsCache_();
 
   logAudit(session.username, "UPDATE_RECORD", rec.studentId, "SUCCESS");
 
-  return { status: "success", message: "บันทึกการแก้ไขเรียบร้อยแล้ว กำลังจัดทำเอกสาร PDF ใหม่", newPdfUrl: "" };
+  const needsRmsFix = rmsState[0] === 'needs_review';
+  return {
+    status: "success",
+    message: needsRmsFix
+      ? "บันทึกการแก้ไขแล้ว แต่รายการนี้อยู่ใน RMS แล้วและบอทแก้ให้ไม่ได้ เจ้าหน้าที่งานปกครองต้องแก้ใน RMS ด้วยตนเอง"
+      : "บันทึกการแก้ไขเรียบร้อยแล้ว กำลังจัดทำเอกสาร PDF ใหม่",
+    needsRmsFix: needsRmsFix,
+    newPdfUrl: "",
+  };
+}
+
+// ==========================================
+// 3.1 เจ้าหน้าที่ยืนยันว่าจัดการรายการที่บอททำให้ไม่ได้ (ต้องตรวจสอบ/ผิดพลาด) ใน RMS ด้วยตนเองแล้ว
+// ==========================================
+function confirmRmsHandled(token, id) {
+  const session = requireAdmin(token);
+  const sheet = getSheet_("Records");
+  if (!sheet) return { status: "error", message: "ไม่พบแผ่นงานข้อมูลระบบ" };
+
+  const rowIndex = findRecordRowIndexById_(sheet, id);
+  if (rowIndex === null) return { status: "error", message: "ไม่พบรายการที่ต้องการยืนยัน" };
+  const row = sheet.getRange(rowIndex, 1, 1, 20).getValues()[0];
+  if (row[17]) return { status: "error", message: "รายการนี้ถูกลบไปแล้ว" };
+  if (['needs_review', 'error'].indexOf(String(row[14] || '').trim().toLowerCase()) === -1) {
+    return { status: "error", message: "รายการนี้ไม่ได้รอการตรวจสอบ กรุณารีเฟรชหน้ารายงาน" };
+  }
+
+  sheet.getRange(rowIndex, 15, 1, 3).setValues([["synced", new Date().toISOString(), "เจ้าหน้าที่จัดการใน RMS เอง ยืนยันโดย " + session.username]]);
+  invalidateRecordsCache_();
+  logAudit(session.username, "CONFIRM_RMS_HANDLED", String(row[3] || ""), "SUCCESS");
+  return { status: "success", message: "ยืนยันเรียบร้อยแล้ว" };
 }
 
 // ==========================================

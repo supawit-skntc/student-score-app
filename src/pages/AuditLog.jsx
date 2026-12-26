@@ -10,6 +10,7 @@ const ACTION_LABELS = {
   CREATE_RECORD: 'สร้างรายการตัดคะแนน',
   UPDATE_RECORD: 'แก้ไขรายการตัดคะแนน',
   DELETE_RECORD: 'ลบรายการตัดคะแนน',
+  CONFIRM_RMS_HANDLED: 'ยืนยันว่าจัดการใน RMS แล้ว',
   CREATE_USER: 'เพิ่มผู้ใช้งาน',
   UPDATE_USER: 'แก้ไขผู้ใช้งาน',
   DELETE_USER: 'ลบผู้ใช้งาน',

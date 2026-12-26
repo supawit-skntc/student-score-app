@@ -141,7 +141,7 @@ def run(dry_run: bool) -> None:
             else:
                 sheet_status = STATUS_MAP.get(result_status, "error")
                 counts[sheet_status] = counts.get(sheet_status, 0) + 1
-                update_status(record["id"], sheet_status, outcome.get("message", ""))
+                update_status(record["id"], sheet_status, outcome.get("message", ""), record.get("rev", ""))
                 log_event(
                     record_id=record["id"], student_id=record["studentId"], offense=record["offense"],
                     status=sheet_status, message=outcome.get("message", ""), duration_seconds=duration_seconds,

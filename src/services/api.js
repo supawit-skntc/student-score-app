@@ -65,7 +65,7 @@ function getStoredToken() {
 // มาก และล้างแคชทั้งหมดทันทีเมื่อมี action เขียนข้อมูลสำเร็จ (ปลอดภัยไว้ก่อน ไม่
 // ต้องคิดว่า action ไหนกระทบ cache key ไหนบ้าง)
 const READ_CACHEABLE_ACTIONS = new Set(['getRecords', 'getMyRecords', 'getUsers', 'getAuditLogs', 'getRpaStats', 'getOffenses', 'getRoleTiers', 'getProbationStatus']);
-const WRITE_ACTIONS = new Set(['addRecord', 'updateRecord', 'deleteRecord', 'createUser', 'updateUser', 'deleteUser', 'generateRecordPdf', 'addProbationRecord', 'updateProbationRecord', 'deleteProbationRecord']);
+const WRITE_ACTIONS = new Set(['addRecord', 'updateRecord', 'deleteRecord', 'confirmRmsHandled', 'createUser', 'updateUser', 'deleteUser', 'generateRecordPdf', 'addProbationRecord', 'updateProbationRecord', 'deleteProbationRecord']);
 const READ_CACHE_TTL_MS = 15000;
 
 // 'getOffenses'/'getRoleTiers' แทบไม่เปลี่ยนเลย (ผูกกับระเบียบวิทยาลัย/เทมเพลต

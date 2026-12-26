@@ -44,6 +44,10 @@ class RecordFlaggedForReview(Exception):
     เมื่อพบข้อมูลผิดปกติ')"""
 
 
+# ต้องตรงกับ IN_RMS_NOTE_ ใน Service_Records.gs — backend ใช้จำว่ารายการนี้มีอยู่ใน RMS แล้ว ห้ามส่งกลับเข้าคิว
+IN_RMS_NOTE = "[อยู่ใน RMS แล้ว]"
+
+
 class AlreadySynced(Exception):
     """รายการนี้มี REF tag อยู่ใน RMS แล้ว — ไม่ต้องบันทึกซ้ำ ให้ถือว่าสำเร็จเลย"""
 
@@ -118,7 +122,26 @@ def already_has_ref(page: Page, uuid: str) -> bool:
     return page.get_by_text(ref_tag(uuid)).count() > 0
 
 
-def resolve_incor_id(page: Page, offense_text: str) -> str:
+def check_points_match(option_text: str, offense_text: str, points: str, needs_confirm: bool) -> None:
+    """RMS ตัดคะแนนตามหมวดที่เลือก (เลขนำหน้า "N - ") ไม่มีช่องให้กรอกคะแนนเอง — ถ้าไม่ตรงกับคะแนนใน
+    EDMS ให้หยุดส่งเจ้าหน้าที่ แทนการบันทึกคะแนนผิดเข้า RMS (เช่น "อื่นๆ" 20 คะแนน แต่หมวดใน RMS คือ 5)"""
+    if not points:
+        return  # backend รุ่นเก่ายังไม่ส่งคะแนนมา
+    prefix = re.match(r'^\s*(\d+)\s*-', option_text)
+    if prefix is None:
+        if needs_confirm:
+            raise RecordFlaggedForReview(
+                f"อ่านคะแนนของหมวด '{option_text.strip()}' ใน RMS ไม่ได้ จึงยืนยันไม่ได้ว่าตรงกับ {points} คะแนน"
+            )
+        return
+    if int(prefix.group(1)) != int(points):
+        raise RecordFlaggedForReview(
+            f"คะแนนไม่ตรงกัน: ฐานความผิด '{offense_text}' ตัด {points} คะแนน "
+            f"แต่หมวดใน RMS คือ '{option_text.strip()}' — ยังไม่ได้บันทึก กรุณาบันทึกใน RMS ด้วยตนเอง"
+        )
+
+
+def resolve_incor_id(page: Page, offense_text: str, points: str = "") -> str:
     """ค้นข้อความ match_text ในตัวเลือกจริงของ <select name="incor_id"> ตอนรัน
     (ไม่ใช้เลข id ที่จำไว้ล่วงหน้า) คืนค่า value ที่ตรงกัน หรือ raise ถ้าไม่พบ
 
@@ -136,7 +159,8 @@ def resolve_incor_id(page: Page, offense_text: str) -> str:
 
     match_text = entry["match_text"]
     options = page.locator('select[name="incor_id"] option')
-    substring_match_value = None
+    substring_match = None
+    needs_confirm = entry["confidence"] != "HIGH"
 
     for i in range(options.count()):
         opt = options.nth(i)
@@ -144,13 +168,15 @@ def resolve_incor_id(page: Page, offense_text: str) -> str:
         stripped = re.sub(r'^\s*\d+\s*-\s*', '', opt_text).strip()
 
         if stripped == match_text:
+            check_points_match(opt_text, offense_text, points, needs_confirm)
             return opt.get_attribute("value")
 
-        if substring_match_value is None and match_text in opt_text:
-            substring_match_value = opt.get_attribute("value")
+        if substring_match is None and match_text in opt_text:
+            substring_match = (opt.get_attribute("value"), opt_text)
 
-    if substring_match_value is not None:
-        return substring_match_value
+    if substring_match is not None:
+        check_points_match(substring_match[1], offense_text, points, needs_confirm)
+        return substring_match[0]
 
     raise RecordFlaggedForReview(
         f"หาตัวเลือก '{match_text}' ไม่เจอในหน้า RMS ตอนนี้ "
@@ -163,10 +189,14 @@ def fill_behavior_record(page: Page, record: dict, dry_run: bool = True) -> dict
     """record ต้องมี: id (uuid จากชีต Records), offense, date (YYYY-MM-DD), detail (อาจว่าง)"""
 
     if already_has_ref(page, record["id"]):
+        if record.get("edited"):
+            raise RecordFlaggedForReview(
+                f"{IN_RMS_NOTE} รายการนี้ถูกแก้ไขหลังบอทบันทึกไปแล้ว — กรุณาเทียบและแก้ใน RMS ด้วยตนเอง"
+            )
         log.info("รายการ %s มีอยู่ใน RMS แล้ว (พบ REF tag) — ข้ามไม่บันทึกซ้ำ", record["id"])
         raise AlreadySynced()
 
-    incor_id = resolve_incor_id(page, record["offense"])
+    incor_id = resolve_incor_id(page, record["offense"], record.get("points", ""))
 
     date_parts = record["date"].split("-")  # YYYY-MM-DD
     year_gregorian, month, day = date_parts[0], int(date_parts[1]), date_parts[2]

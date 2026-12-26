@@ -243,6 +243,43 @@ if (require.main === module) {
   t('getSyncQueue returns ISO dates & only pending', q.status === 'success' && q.data.every((x) => /^\d{4}-\d{2}-\d{2}$/.test(x.date)) && q.data.length > 0);
   t('teacher cannot use bot endpoints', call(api, { action: 'getSyncQueue', token: T1 }).status === 'error');
 
+  // ---- G2. แก้ไขรายการที่เข้า RMS แล้ว
+  {
+    const e = fixture(); const a = build(e);
+    const TA = login(a, 'admin', 'AdminPass1').token;
+    const TT = login(a, 'teacher1', 'TeacherPass1').token;
+    const TB = login(a, 'rpa-bot', 'BotPass1234').token;
+    const id = call(a, { action: 'addRecord', token: TT, data: validRecord() }).id;
+    const row = () => e.sheets.Records.rows.find((x) => x[0] === id);
+    const save = (over) => call(a, { action: 'updateRecord', token: TT, data: Object.assign(validRecord(), { id }, over) });
+    const queue = () => call(a, { action: 'getSyncQueue', token: TB }).data;
+    const sync = (d) => call(a, { action: 'updateSyncStatus', token: TB, data: Object.assign({ id, note: '' }, d) });
+    const confirm = (tok) => call(a, { action: 'confirmRmsHandled', token: tok, id });
+
+    const q0 = queue()[0];
+    t('queue carries points, edited=false and rev', q0.points === '10' && q0.edited === false && !!q0.rev, JSON.stringify(q0));
+    t('confirm refused while pending', confirm(TA).status === 'error');
+    save({ offense: 'สูบบุหรี่' });
+    t('edit before sync -> still queued, edited=true', queue()[0].edited === true && row()[14] === 'pending');
+    sync({ status: 'error', rev: q0.rev });
+    t('edited while bot ran + bot failed -> stays pending', row()[14] === 'pending');
+    sync({ status: 'synced', rev: q0.rev });
+    t('edited while bot ran + bot saved old data -> needs_review', row()[14] === 'needs_review' && /เดิม: .*หนีเรียน.*แก้เป็น: .*สูบบุหรี่/.test(row()[16]), row()[16]);
+    t('teacher cannot confirm', confirm(TT).status === 'error' && row()[14] === 'needs_review');
+    t('admin confirms -> synced + audit', confirm(TA).status === 'success' && row()[14] === 'synced' && auditsOf(e).includes('CONFIRM_RMS_HANDLED:SUCCESS'));
+
+    const s0 = save({ offense: 'สูบบุหรี่', studentName: 'ชื่อใหม่' });
+    t('synced: editing only the name keeps synced', s0.needsRmsFix === false && row()[14] === 'synced' && row()[5] === 'ชื่อใหม่');
+    const s1 = save({ offense: 'สูบบุหรี่', studentId: '69219000002' });
+    t('synced: changing student id -> needs_review, not queued', s1.needsRmsFix === true && row()[14] === 'needs_review' && queue().length === 0);
+    save({ offense: 'ทะเลาะวิวาท', points: '20', studentId: '69219000003' });
+    t('second edit keeps the original RMS values in the note', row()[14] === 'needs_review' && /เดิม: [^|]*69219000001[^|]*สูบบุหรี่.*แก้เป็น: .*69219000003/.test(row()[16]), row()[16]);
+    confirm(TA);
+    sync({ status: 'needs_review', note: 'คะแนนไม่ตรงกัน' });
+    save({ offense: 'หนีเรียน' });
+    t('needs_review that never reached RMS -> edit requeues', row()[14] === 'pending' && queue().length === 1);
+  }
+
   // ---- H. ผู้ใช้
   const cu = (o) => call(api, { action: 'createUser', token: A, data: Object.assign({ username: 'newuser', fullName: 'ผู้ใช้ ใหม่', role: 'ครูผู้สอน', password: 'GoodPass123', email: '', majors: ['การบัญชี'] }, o) });
   t('createUser valid', cu({}).status === 'success');

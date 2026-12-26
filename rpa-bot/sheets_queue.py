@@ -167,11 +167,12 @@ def get_pending_records() -> list[dict]:
     return result.get("data", [])
 
 
-def update_status(record_id: str, status: str, note: str = "") -> None:
+def update_status(record_id: str, status: str, note: str = "", rev: str = "") -> None:
     """เขียนผลลัพธ์กลับทันทีหลังประมวลผลแต่ละรายการ (main.py เรียกทีละรายการ
-    ไม่รอ batch ตอนจบ) เพื่อกันรายการที่ทำสำเร็จแล้วถูกดึงมาทำซ้ำรอบหน้า"""
+    ไม่รอ batch ตอนจบ) เพื่อกันรายการที่ทำสำเร็จแล้วถูกดึงมาทำซ้ำรอบหน้า
+    rev = ค่าที่ได้มากับคิว ส่งกลับไปให้ backend ตรวจว่ามีคนแก้รายการระหว่างบอททำงานหรือไม่"""
     _ensure_login()
-    result = _post("updateSyncStatus", data={"id": record_id, "status": status, "note": note})
+    result = _post("updateSyncStatus", data={"id": record_id, "status": status, "note": note, "rev": rev})
     if result.get("status") != "success":
         raise RuntimeError(f"อัปเดตสถานะไม่สำเร็จ: {result.get('message')}")
 

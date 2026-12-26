@@ -70,7 +70,12 @@ function getSyncQueue(token) {
       date: inputDateStr,
       studentId: String(data[i][3] || ""),
       offense: String(data[i][10] || ""),
-      detail: ""
+      detail: "",
+      // บอทเทียบกับคะแนนของหมวดใน RMS ก่อนบันทึก (ดู resolve_incor_id ใน rms_bot.py)
+      points: String(data[i][11] == null ? "" : data[i][11]).replace(/^-/, ""),
+      edited: String(data[i][16] || "").indexOf(EDITED_BEFORE_SYNC_NOTE_) === 0,
+      // บอทส่งค่านี้กลับมาพร้อมผล ใช้ตรวจว่ามีคนแก้รายการระหว่างที่บอทกำลังทำงานหรือไม่
+      rev: rmsFieldsOf_(data[i])
     });
   }
 
@@ -107,11 +112,24 @@ function updateSyncStatus(token, payload) {
     return { status: "error", message: "ไม่พบรายการที่ id นี้: " + payload.id };
   }
 
+  // มีคนแก้รายการระหว่างที่บอทถือข้อมูลชุดเก่าอยู่ (บอทรุ่นเก่าไม่ส่ง rev มา — ข้ามการตรวจนี้)
+  let status = String(payload.status);
+  let note = payload.note || "";
+  if (payload.rev) {
+    const current = rmsFieldsOf_(sheet.getRange(rowIndex, 1, 1, 17).getValues()[0]);
+    if (current !== String(payload.rev)) {
+      // ยังไม่เข้า RMS: คงสถานะ pending จากการแก้ไขไว้ รอบหน้าบอทจะใช้ข้อมูลใหม่
+      if (status !== 'synced') return { status: "success" };
+      status = 'needs_review';
+      note = editedInRmsNote_(String(payload.rev), current);
+    }
+  }
+
   // ⚡ คอลัมน์ O, P, Q ติดกัน — เขียนครั้งเดียว (เดิม 3 รอบ ต่อ 1 รายการที่บอทประมวลผล)
   sheet.getRange(rowIndex, 15, 1, 3).setValues([[
-    String(payload.status),
+    status,
     new Date().toISOString(),
-    sanitizeForSheetCell_(payload.note || ""),
+    sanitizeForSheetCell_(note),
   ]]);
   // 🐛 เดิมจุดนี้ไม่เคยล้างแคชของ getRecords()/getMyRecords() เลย — พอบอทอัปเดต
   // สถานะเสร็จ แผงควบคุม/รายงานฝั่งเว็บอาจยังเห็นสถานะเก่าค้างอยู่ได้นานสุด 30
