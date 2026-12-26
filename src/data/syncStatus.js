@@ -7,3 +7,6 @@ export const SYNC_STATUS_MAP = {
   needs_review: { label: 'ต้องตรวจสอบ', cls: 'bg-warn-bg text-warn-fg' },
   error: { label: 'ผิดพลาด', cls: 'bg-bad-bg text-bad-fg' },
 };
+
+// สถานะที่บอททำต่อเองไม่ได้ ต้องให้เจ้าหน้าที่จัดการ
+export const needsStaff = (record) => ['needs_review', 'error'].includes(record.rmsSyncStatus);

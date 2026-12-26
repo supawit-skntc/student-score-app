@@ -9,8 +9,9 @@ import { downloadCsv } from '../utils/csv';
 import { todayLocalISO } from '../utils/date';
 import { parsePoints, currentYearStudentTotals } from '../utils/points';
 import { chipToneCls } from '../utils/chipStyle';
-import { SYNC_STATUS_MAP } from '../data/syncStatus';
+import { SYNC_STATUS_MAP, needsStaff } from '../data/syncStatus';
 import { escapeHtml } from '../utils/html';
+import RmsReviewNote from '../components/RmsReviewNote';
 import EditRecordModal from '../components/EditRecordModal';
 import Pagination from '../components/ui/Pagination';
 import { useMediaQuery } from '../utils/useMediaQuery';
@@ -182,13 +183,9 @@ export default function Report({ onViewStudent }) {
       const result = await callAPI('updateRecord', { data: updatedData });
 
       if (result.status === 'success') {
-        Swal.fire({
-          icon: 'success',
-          title: 'สำเร็จ!',
-          text: result.message,
-          timer: 2000,
-          showConfirmButton: false
-        });
+        Swal.fire(result.needsRmsFix
+          ? { icon: 'warning', title: 'ต้องแก้ใน RMS ด้วย', text: result.message, confirmButtonColor: '#8A2E42', confirmButtonText: 'รับทราบ' }
+          : { icon: 'success', title: 'สำเร็จ!', text: result.message, timer: 2000, showConfirmButton: false });
         // PDF ใหม่ถูกสร้างแยกเบื้องหลัง (ไม่ทำให้การกดบันทึกช้า) — ไม่ต้อง await ถ้าล้มเหลวจะมี trigger สร้างซ้ำให้ทุกนาที
         callAPI('generateRecordPdf', { id: updatedData.id }).catch((err) => {
           console.error('generateRecordPdf (after edit) error:', err);
@@ -202,6 +199,27 @@ export default function Report({ onViewStudent }) {
       Swal.fire('ข้อผิดพลาด', 'ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้', 'error');
     } finally {
       setIsLoading(false);
+    }
+  };
+
+  const handleConfirmRms = async (record) => {
+    const answer = await Swal.fire({
+      title: 'จัดการใน RMS แล้วใช่ไหม?',
+      text: 'ยืนยันเมื่อข้อมูลใน RMS ถูกต้องแล้วเท่านั้น สถานะจะเปลี่ยนเป็น "เข้า RMS แล้ว" และบอทจะไม่ทำรายการนี้อีก',
+      icon: 'question',
+      showCancelButton: true,
+      confirmButtonColor: '#8A2E42',
+      cancelButtonColor: '#94A3B8',
+      confirmButtonText: 'ยืนยัน',
+      cancelButtonText: 'ยกเลิก',
+    });
+    if (!answer.isConfirmed) return;
+    const result = await callAPI('confirmRmsHandled', { id: record.id });
+    if (result.status === 'success') {
+      Swal.fire({ icon: 'success', title: result.message, timer: 1200, showConfirmButton: false });
+      fetchData(currentUser, false);
+    } else {
+      Swal.fire('ข้อผิดพลาด', result.message, 'error');
     }
   };
 
@@ -548,6 +566,9 @@ export default function Report({ onViewStudent }) {
                         ) : (
                           <span className="text-ink-faint">-</span>
                         )}
+                        {needsStaff(record) && (
+                          <RmsReviewNote note={record.rmsNote} onConfirm={admin ? () => handleConfirmRms(record) : null} />
+                        )}
                       </td>
                       <td className="p-4 text-center">
                         <div className="flex items-center justify-center gap-2">
@@ -625,6 +646,10 @@ export default function Report({ onViewStudent }) {
                 <div className="rounded-xl bg-[#FAF6F4] px-3 py-2.5 text-[13px] text-ink-soft">
                   {record.offense}
                 </div>
+
+                {needsStaff(record) && (
+                  <RmsReviewNote note={record.rmsNote} onConfirm={admin ? () => handleConfirmRms(record) : null} />
+                )}
 
                 <div className="flex items-center justify-between gap-2 flex-wrap">
                   <div className="flex items-center gap-2">

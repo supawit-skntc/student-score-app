@@ -73,6 +73,9 @@ function doPost(e) {
       case "deleteRecord":
         response = deleteRecord(token, requestBody.id);
         break;
+      case "confirmRmsHandled":
+        response = confirmRmsHandled(token, requestBody.id);
+        break;
       case "getAuditLogs":
         response = getAuditLogs(token);
         break;
