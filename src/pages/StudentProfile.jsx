@@ -5,6 +5,7 @@ import { callAPI } from '../services/api';
 import { statusForPoints } from '../data/thresholds';
 import { academicYearOf, currentAcademicYear } from '../data/academicYear';
 import { isAdmin, canViewAllRecords } from '../utils/permissions';
+import { nameInitial } from '../utils/initials';
 import { parsePoints } from '../utils/points';
 import { escapeHtml } from '../utils/html';
 import { TONE_CLS } from '../data/tone';
@@ -320,7 +321,7 @@ export default function StudentProfile({ initialStudentId }) {
     });
   }
 
-  const initials = (selected?.name || '').replace(/^(นาย|นาง|นางสาว)/, '').trim().slice(0, 1) || '?';
+  const initials = nameInitial(selected?.name);
 
   // ประวัติทัณฑ์บนของนักเรียนที่กำลังเลือกอยู่ — คนละชุดกับ historyGroups ด้านบน
   // (ซึ่งเป็นประวัติตัดคะแนนที่รีเซ็ตทุกปี) ทัณฑ์บนนี้อยู่ถาวรไม่รีเซ็ต

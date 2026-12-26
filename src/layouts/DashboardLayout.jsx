@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { LayoutDashboard, FileEdit, FileText, LogOut, Users, Plus, UserRound, History } from 'lucide-react';
 import Swal from 'sweetalert2';
 import { isAdmin } from '../utils/permissions';
+import { nameInitial } from '../utils/initials';
 import { callAPI } from '../services/api';
 import { currentTermLabel } from '../data/academicYear';
 import { useIdleLogout } from '../hooks/useIdleLogout';
@@ -93,7 +94,7 @@ export default function DashboardLayout({ children, setView, view = 'dashboard' 
 
   useIdleLogout(true, handleIdleLogout);
 
-  const initials = (currentUser.name || '').replace(/^(นาย|นาง|นางสาว)/, '').trim().slice(0, 1) || 'ผ';
+  const initials = nameInitial(currentUser.name, 'ผ');
   const meta = PAGE_META[view] || PAGE_META.dashboard;
   const admin = isAdmin(currentUser);
   const dailyNav = NAV_ITEMS.filter((item) => !item.adminOnly);
